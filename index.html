@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Document QA Chatbot</title>
+<style>
+    body {
+        font-family: 'Inter', sans-serif;
+        background-color: #f1f5f9;
+        margin: 0;
+        padding: 20px;
+    }
+    .container {
+        max-width: 1200px;
+        margin: auto;
+        background-color: #f8fafc;
+        border-radius: 20px;
+        box-shadow: 0 15px 40px rgba(0,0,0,0.15);
+        padding: 20px;
+    }
+    header {
+        background-color: #0D47A1;
+        color: white;
+        padding: 20px;
+        border-radius: 20px 20px 0 0;
+    }
+    header h1 {
+        margin: 0;
+        font-size: 28px;
+    }
+    main {
+        display: grid;
+        grid-template-columns: 1fr 2fr;
+        gap: 20px;
+        margin-top: 20px;
+    }
+    .panel {
+        background-color: white;
+        padding: 20px;
+        border-radius: 15px;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 5px 20px rgba(0,0,0,0.05);
+    }
+    textarea, input[type=text] {
+        width: 100%;
+        padding: 10px;
+        border-radius: 10px;
+        border: 1px solid #ccc;
+        margin-top: 10px;
+        margin-bottom: 10px;
+        resize: none;
+        font-size: 14px;
+    }
+    button {
+        width: 100%;
+        padding: 12px;
+        font-size: 16px;
+        border: none;
+        border-radius: 10px;
+        cursor: pointer;
+        color: white;
+    }
+    #indexButton {
+        background-color: #0D47A1;
+    }
+    #indexButton:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+    #queryButton {
+        background-color: #FFD700;
+        color: #0D47A1;
+    }
+    #queryButton:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+    .log, .answer {
+        background-color: #e2e8f0;
+        padding: 10px;
+        border-radius: 10px;
+        max-height: 300px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+        font-size: 14px;
+    }
+    .active-dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background-color: #FFD700;
+        animation: pulse 2s infinite;
+        margin-right: 5px;
+    }
+    @keyframes pulse {
+        0%,100% {opacity:1;}
+        50% {opacity:0.5;}
+    }
+</style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>RAG Document Q&A System</h1>
+        <p>Connects to backend at <code>http://localhost:5000</code></p>
+    </header>
+
+    <main>
+        <!-- Left Panel: Index Document -->
+        <div class="panel">
+            <h2>1. Index Document</h2>
+            <input type="file" id="fileUpload" accept=".txt" onchange="readFile()">
+            <textarea id="documentText" rows="8" placeholder="Or paste your document here..."></textarea>
+            <button id="indexButton" onclick="handleIndexDocument(this)">
+                <span id="indexStatusDot"></span>
+                Index Document
+            </button>
+        </div>
+
+        <!-- Right Panel: Ask Question + Logs -->
+        <div class="panel">
+            <h2>2. Ask a Question</h2>
+            <input type="text" id="questionInput" placeholder="Enter your question here...">
+            <button id="queryButton" onclick="handleQuery(this)">Get RAG Answer</button>
+
+            <h3>LLM Answer:</h3>
+            <div id="answerArea" class="answer">Your answer will appear here.</div>
+
+            <h3>Backend Log:</h3>
+            <div id="logArea" class="log">Logs will appear here...</div>
+        </div>
+    </main>
+</div>
+
+<script>
+const BACKEND_URL = 'http://localhost:5000';
+const logArea = document.getElementById('logArea');
+const answerArea = document.getElementById('answerArea');
+const documentText = document.getElementById('documentText');
+const indexButton = document.getElementById('indexButton');
+const queryButton = document.getElementById('queryButton');
+const indexStatusDot = document.getElementById('indexStatusDot');
+
+function log(message) {
+    const time = new Date().toLocaleTimeString();
+    logArea.innerHTML += `[${time}] ${message}\n`;
+    logArea.scrollTop = logArea.scrollHeight;
+}
+
+function readFile() {
+    const fileInput = document.getElementById('fileUpload');
+    const file = fileInput.files[0];
+    if (file) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            documentText.value = e.target.result;
+            log(`File loaded: ${file.name}`);
+        };
+        reader.readAsText(file);
+    }
+}
+
+async function handleIndexDocument(button) {
+    const docContent = documentText.value.trim();
+    if (!docContent) {
+        log("Please upload or paste document text.");
+        return;
+    }
+
+    button.disabled = true;
+    queryButton.disabled = true;
+    indexStatusDot.className = 'active-dot';
+    answerArea.innerText = "Indexing document...";
+
+    try {
+        const res = await fetch(`${BACKEND_URL}/api/index-document`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ documentText: docContent })
+        });
+
+        if (!res.ok) {
+            const err = await res.json();
+            throw new Error(err.error || 'Failed to index document');
+        }
+
+        const result = await res.json();
+        log(result.message || "Document indexed successfully");
+        answerArea.innerText = "Document indexed successfully! You can now ask questions.";
+    } catch (error) {
+        log("Error: " + error.message);
+        answerArea.innerText = "Error indexing document. Check backend.";
+    } finally {
+        button.disabled = false;
+        queryButton.disabled = false;
+        indexStatusDot.className = '';
+    }
+}
+
+async function handleQuery(button) {
+    const question = document.getElementById('questionInput').value.trim();
+    if (!question) {
+        log("Please enter a question.");
+        return;
+    }
+
+    button.disabled = true;
+    indexButton.disabled = true;
+    answerArea.innerText = "Processing question...";
+
+    try {
+        const res = await fetch(`${BACKEND_URL}/api/answer-question`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question, documentText: documentText.value })
+        });
+
+        if (!res.ok) {
+            const err = await res.json();
+            throw new Error(err.error || 'Failed to get answer');
+        }
+
+        const result = await res.json();
+        log("Query successful");
+        answerArea.innerText = result.answer || "No answer returned";
+    } catch (error) {
+        log("Error: " + error.message);
+        answerArea.innerText = "Error querying document. Check backend.";
+    } finally {
+        button.disabled = false;
+        indexButton.disabled = false;
+    }
+}
+
+// Optional: pre-fill textarea for testing
+window.onload = function() {
+    documentText.value = "This is a sample text document. You can ask questions about it after indexing.";
+}
+</script>
+
+</body>
+</html>
